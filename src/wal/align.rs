@@ -21,12 +21,10 @@ impl std::error::Error for AlignError {}
 /// Rounds `len` upward to the nearest multiple of power-of-two `align`.
 pub fn align_up(len: usize, align: usize) -> Result<usize, AlignError> {
     assert!(align.is_power_of_two(), "alignment must be a power of two");
-    let rem = len % align;
-    if rem == 0 {
-        Ok(len)
-    } else {
-        len.checked_add(align - rem).ok_or(AlignError::Overflow)
-    }
+    let mask = align - 1;
+    len.checked_add(mask)
+        .map(|rounded| rounded & !mask)
+        .ok_or(AlignError::Overflow)
 }
 
 /// Returns true if `offset` falls exactly on a power-of-two `align` boundary.
