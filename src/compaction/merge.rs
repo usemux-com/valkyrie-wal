@@ -67,9 +67,12 @@ pub fn merge_sorted_runs(
             EntryKind::Put(_) => entries.push(entry),
             EntryKind::Tombstone => {
                 let pinned = min_pinned_lsn.is_some_and(|pin_lsn| entry.seq >= pin_lsn);
-                let older_overlap =
-                    level_dir.has_overlapping_older_level(target_level, &entry.key);
-                if !pinned && !older_overlap {
+                let can_reclaim = if target_level >= 2 {
+                    !pinned
+                } else {
+                    !pinned && !level_dir.has_overlapping_older_level(target_level, &entry.key)
+                };
+                if can_reclaim {
                     dropped_tombstones += 1;
                 } else {
                     retained_tombstones += 1;
