@@ -100,32 +100,35 @@ impl WalWriter {
 
     /// Rotates the active WAL segment if `incoming_bytes` would exceed its aligned capacity.
     pub fn rotate_if_needed(&self, incoming_bytes: usize) -> Result<u64, WalWriteError> {
-        let (expected_id, cap) = {
-            let state = self.state.lock().map_err(|_| WalWriteError::PoisonedLock)?;
+        loop {
+            let (expected_id, cap) = {
+                let state = self.state.lock().map_err(|_| WalWriteError::PoisonedLock)?;
+                if state.active_buffer.can_fit(incoming_bytes)? {
+                    return Ok(state.active_segment_id);
+                }
+                (state.active_segment_id, state.segment_capacity)
+            };
+
+            let next_id = expected_id + 1;
+            let preallocated = SegmentBuffer::with_capacity(next_id, cap);
+
+            let mut state = self.state.lock().map_err(|_| WalWriteError::PoisonedLock)?;
             if state.active_buffer.can_fit(incoming_bytes)? {
                 return Ok(state.active_segment_id);
             }
-            (state.active_segment_id, state.segment_capacity)
-        };
+            if state.active_segment_id != expected_id {
+                continue;
+            }
 
-        let next_id = expected_id + 1;
-        let preallocated = SegmentBuffer::with_capacity(next_id, cap);
-
-        let mut state = self.state.lock().map_err(|_| WalWriteError::PoisonedLock)?;
-        if state.active_segment_id != expected_id
-            || state.active_buffer.can_fit(incoming_bytes)?
-        {
-            return Ok(state.active_segment_id);
+            let next_lsn = state.next_lsn;
+            let sealed = std::mem::replace(&mut state.active_buffer, preallocated);
+            state.sealed_buffers.insert(expected_id, sealed);
+            state.manifest.seal_segment(expected_id);
+            state.active_segment_id = next_id;
+            state.manifest.register_active(next_id, next_lsn);
+            self.counters.inc_wal_rotations();
+            return Ok(next_id);
         }
-
-        let next_lsn = state.next_lsn;
-        let sealed = std::mem::replace(&mut state.active_buffer, preallocated);
-        state.sealed_buffers.insert(expected_id, sealed);
-        state.manifest.seal_segment(expected_id);
-        state.active_segment_id = next_id;
-        state.manifest.register_active(next_id, next_lsn);
-        self.counters.inc_wal_rotations();
-        Ok(next_id)
     }
 
     /// Appends a framed record to the active WAL segment and returns its assigned LSN.
