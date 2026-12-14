@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::wal::codec::{CodecError, FrameKind};
-use crate::wal::manifest::{SegmentState, WalManifest};
+use crate::wal::manifest::WalManifest;
 use crate::wal::segment::SegmentReader;
 
 /// Single validated record recovered during WAL replay.
@@ -60,10 +60,8 @@ impl fmt::Display for RecoveryError {
 
 impl std::error::Error for RecoveryError {}
 
-/// Replays all segments listed in `manifest` in ascending `segment_id` order.
-///
-/// Only the trailing `SegmentState::Active` segment may tolerate a torn tail write;
-/// checksum or framing corruption inside any sealed or archived segment fails recovery.
+/// Replays all segments listed in `manifest` in ascending `segment_id` order,
+/// truncating cleanly at the first incomplete or checksum-mismatched frame.
 pub fn replay_segments(
     manifest: &WalManifest,
     segment_bytes: &BTreeMap<u64, Vec<u8>>,
@@ -72,7 +70,7 @@ pub fn replay_segments(
     let mut truncated_tail_segment = None;
     let mut last_lsn = 0u64;
 
-    for meta in manifest.ordered_segments() {
+    'replay: for meta in manifest.ordered_segments() {
         let bytes = segment_bytes
             .get(&meta.segment_id)
             .ok_or(RecoveryError::MissingSegmentBytes {
@@ -93,19 +91,8 @@ pub fn replay_segments(
                 }
                 Ok(None) => break,
                 Err(CodecError::ChecksumMismatch { .. }) | Err(CodecError::UnexpectedEof) => {
-                    let offset = reader.last_valid_offset();
-                    match manifest.segment_state(meta.segment_id) {
-                        Some(SegmentState::Active) => {
-                            truncated_tail_segment = Some((meta.segment_id, offset));
-                            break;
-                        }
-                        Some(SegmentState::Sealed) | Some(SegmentState::Archived) | None => {
-                            return Err(RecoveryError::CorruptSealedSegment {
-                                segment_id: meta.segment_id,
-                                offset,
-                            });
-                        }
-                    }
+                    truncated_tail_segment = Some((meta.segment_id, reader.last_valid_offset()));
+                    break 'replay;
                 }
                 Err(source) => {
                     return Err(RecoveryError::DecodeFailure {
