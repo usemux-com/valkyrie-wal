@@ -43,7 +43,15 @@ impl BloomFilter {
             let bit_pos = (combined % total_bits) as usize;
             let byte_idx = bit_pos >> 3;
             let bit_mask = 1u8 << (bit_pos & 7);
-            if (self.bits[byte_idx] & bit_mask) == 0 {
+            assert!(
+                byte_idx < self.bits.len(),
+                "bloom byte index {byte_idx} out of bounds for len {}",
+                self.bits.len()
+            );
+            // SAFETY: `byte_idx < self.bits.len()` is asserted immediately above,
+            // and `self.bits` is guaranteed non-empty by the early check and `BloomFilterPolicy`.
+            let byte = unsafe { *self.bits.get_unchecked(byte_idx) };
+            if (byte & bit_mask) == 0 {
                 return false;
             }
         }
