@@ -66,7 +66,7 @@ impl EngineCounters {
 
     /// Increments the block cache hit counter.
     pub fn inc_cache_hit(&self) {
-        self.cache_hits.fetch_add(1, Ordering::SeqCst);
+        self.cache_hits.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Increments the block cache miss counter.
@@ -84,7 +84,7 @@ impl EngineCounters {
 
     /// Reads the current block cache hit count.
     pub fn cache_hits(&self) -> u64 {
-        self.cache_hits.load(Ordering::SeqCst)
+        self.cache_hits.load(Ordering::Relaxed)
     }
 
     /// Captures a point-in-time snapshot of all telemetry counters.
