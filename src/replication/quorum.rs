@@ -38,7 +38,7 @@ impl QuorumTracker {
         let mut ignored_acks = 0usize;
 
         for node_id in unique_acks {
-            if topology.is_voter(node_id) {
+            if topology.contains_node(node_id) {
                 voter_acks += 1;
             } else {
                 ignored_acks += 1;
