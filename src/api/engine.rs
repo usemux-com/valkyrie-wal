@@ -220,6 +220,24 @@ impl StorageEngine {
         )?)
     }
 
+    /// Atomically evicts expired snapshot leases and flushes sealed memtables before new
+    /// leases can observe the pre-flush epoch.
+    pub fn evict_expired_and_flush(&self, now_ms: u64) -> Result<FlushReceipt, EngineError> {
+        let mut leases = self.lease_table.lock_inner()?;
+        let evicted = leases.evict_expired_locked(now_ms);
+        self.counters.add_lease_evictions(evicted.len() as u64);
+        let _ = self.memtables.seal_active();
+        let receipt = flush_sealed(
+            &self.memtables,
+            &self.wal_writer,
+            &self.manifest,
+            &self.sst_store,
+            &self.filter_policy,
+            &self.counters,
+        )?;
+        Ok(receipt)
+    }
+
     /// Runs one scheduled compaction pass from `source_level` if eligible tables exist.
     pub fn compact_level(
         &self,
