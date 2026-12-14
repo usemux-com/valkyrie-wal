@@ -615,15 +615,9 @@ impl MetricRingBuffer {
     }
 
     /// Computes how many unread samples are pending for `cursor`, bounded by ring capacity.
-    ///
-    /// When the ring has been reset or `cursor` points ahead of `head`, returns the full
-    /// live depth of the ring so the consumer resynchronizes cleanly.
     pub fn pending_since(&self, cursor: &RingCursor) -> u64 {
-        if cursor.epoch != self.reset_epoch || cursor.position > self.head {
-            return self.head.saturating_sub(self.tail);
-        }
-        let unread = self.head.saturating_sub(cursor.position);
-        unread.min(self.capacity as u64)
+        let pending = self.head - cursor.position;
+        pending.min(self.capacity as u64)
     }
 
     /// Returns the consumer's lag as a fraction of total ring capacity in `[0.0, 1.0]`.
