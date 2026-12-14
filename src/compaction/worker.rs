@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use crate::compaction::merge::{merge_sorted_runs, EntryKind, MergeEntry};
 use crate::compaction::scheduler::CompactionJob;
-use crate::lease::guard::LeaseGuard;
 use crate::lease::table::{LeaseError, LeaseKind, LeaseTable};
 use crate::metrics::counters::EngineCounters;
 use crate::sstable::block_cache::BlockCache;
@@ -85,8 +84,7 @@ impl CompactionWorker {
         job: &CompactionJob,
         now_ms: u64,
     ) -> Result<CompactionResult, CompactionError> {
-        let _pin = LeaseGuard::acquire(
-            Arc::clone(&self.lease_table),
+        let pin_id = self.lease_table.acquire_pin(
             LeaseKind::CompactionPin,
             job.watermark_lsn,
             now_ms,
@@ -155,6 +153,7 @@ impl CompactionWorker {
         }
         self.sst_store.remove_tables(&removed_ids);
         self.counters.inc_compactions_completed();
+        let _ = self.lease_table.release_pin(pin_id);
 
         Ok(CompactionResult {
             job_id: job.job_id,
