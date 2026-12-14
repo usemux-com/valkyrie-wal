@@ -76,12 +76,12 @@ impl VersionManifest {
             last_flushed_lsn: flushed_lsn,
         };
 
-        // SAFETY: `write_mu` guarantees exclusive writer access to `slot_idx`, and the
-        // Release store below publishes the initialized snapshot to Acquire readers.
+        // SAFETY: `write_mu` guarantees exclusive writer access to `slot_idx` while
+        // publishing the next monotonic epoch.
         unsafe {
             *self.slots[slot_idx].get() = snapshot;
         }
-        self.published_epoch.store(next_epoch, Ordering::Release);
+        self.published_epoch.store(next_epoch, Ordering::Relaxed);
         *writer_epoch = next_epoch;
         next_epoch
     }
