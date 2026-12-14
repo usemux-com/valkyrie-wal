@@ -166,7 +166,11 @@ pub fn read_frame_into<R: Read>(
     }
 
     buf.clear();
-    buf.resize(len, 0);
+    buf.reserve(len);
+    // SAFETY: capacity for `len` bytes was just reserved prior to filling via `read_exact`.
+    unsafe {
+        buf.set_len(len);
+    }
     reader.read_exact(&mut buf[..len])?;
 
     let actual_crc = crc32_ieee(&buf[..len]);
